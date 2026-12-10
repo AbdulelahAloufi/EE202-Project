@@ -32,18 +32,21 @@ class CalculatorApp(QMainWindow):
         self.solver = EquationSolver()
 
         # Application State Variables
-        self.current_input = ""
-        self.previous_input = ""
-        self.operation = None
+        self.expression = ""
         self.last_answer = 0.0
         self.start_new_input = False
 
+        self.evaluator = ExpressionEvaluator(
+            self.calcEngine,
+            self.trigEngine
+        )
         self.ui.btn_anglemode.setText("DEG")
 
         # Connect Buttons to Methods
         self.connect_signals()
         self.setup_trig_menu()
         self.setup_tabs()
+        self.update_display()
 
     def connect_signals(self):
 
@@ -59,7 +62,14 @@ class CalculatorApp(QMainWindow):
         self.ui.btn_8.clicked.connect(lambda: self.append_number("8"))
         self.ui.btn_9.clicked.connect(lambda: self.append_number("9"))
         self.ui.btn_dot.clicked.connect(lambda: self.append_number("."))
+        # Parentheses
+        self.ui.btn_Lpa.clicked.connect(
+            lambda: self.append_parenthesis("(")
+        )
 
+        self.ui.btn_Rpa.clicked.connect(
+            lambda: self.append_parenthesis(")")
+        )
         # Constants
         self.ui.btn_pi.clicked.connect(lambda: self.insert_constant(math.pi))
         self.ui.btn_e.clicked.connect(lambda: self.insert_constant(math.e))
@@ -260,197 +270,231 @@ class CalculatorApp(QMainWindow):
 
 
     # Error Handling
-    def show_error(self, message):
+    
+    # Update the calculator display
+    def update_display(self):
 
-        self.ui.lbl_display.setText(message)
-        self.current_input = ""
-        self.previous_input = ""
-        self.operation = None
-        self.start_new_input = True
+        text = self.expression or "0"
 
-    # Number Input
-    def append_number(self, num):
+        # Adjust font size for long expressions
+        font_size = max(18, 46 - max(0, len(text) - 14) * 2)
+
+        self.ui.lbl_display.setStyleSheet(
+            f"background-color: #d1d1d1; font-size: {font_size}px; "
+            "font-weight: bold; padding: 8px;"
+        )
+
+        self.ui.lbl_display.setText(text)
+
+    # Start a new expression after showing a result
+    def _start_input(self, keep_result=False):
 
         if self.start_new_input:
-            self.current_input = ""
+            if not keep_result:
+                self.expression = ""
+
             self.start_new_input = False
+
+    # Check if multiplication is needed
+    def _needs_multiply(self):
+
+        return bool(self.expression) and (
+            self.expression[-1].isdigit()
+            or self.expression[-1] in ")πe"
+            or self.expression.endswith("Ans")
+        )
+
+    # Add numbers without calculating
+    def append_number(self, num):
+
+        self._start_input()
+
+        if (self.expression.endswith(")")
+                or self.expression.endswith("Ans")
+                or self.expression.endswith("π")
+                or self.expression.endswith("e")):
+            self.expression += "×"
 
         if num == ".":
-            if "." in self.current_input:
+            last_number = re.search(
+                r"(?:\d+(?:\.\d*)?|\.\d+)$",
+                self.expression
+            )
+
+            if last_number and "." in last_number.group():
                 return
 
-            if self.current_input == "":
-                self.current_input = "0"
+            if not last_number:
+                num = "0."
 
-        if self.current_input == "0" and num != ".":
-            self.current_input = num
+        if self.expression == "0" and num != ".":
+            self.expression = num
         else:
-            self.current_input += num
+            self.expression += num
 
-        self.ui.lbl_display.setText(self.current_input)
+        self.update_display()
 
-    # Constants
-    def insert_constant(self, val):
-
-        self.current_input = str(val)
-        self.start_new_input = False
-        self.ui.lbl_display.setText(self.current_input)
-
-    # Answer Button
-    def insert_ans(self):
-
-        self.current_input = str(self.last_answer)
-        self.start_new_input = False
-        self.ui.lbl_display.setText(self.current_input)
-
-    # Change Sign
-    def toggle_sign(self):
-
-        if self.current_input == "" or self.current_input == "0":
-            return
-
-        if self.current_input.startswith("-"):
-            self.current_input = self.current_input[1:]
-        else:
-            self.current_input = "-" + self.current_input
-
-        self.start_new_input = False
-        self.ui.lbl_display.setText(self.current_input)
-
-    # Select Operation
+    # Add operations to the expression
     def set_operation(self, op):
 
-        if self.current_input != "":
-            self.previous_input = self.current_input
-            self.current_input = ""
-            self.operation = op
-            self.start_new_input = False
+        self._start_input(keep_result=True)
 
-    # Display the Result
-    def display_result(self, result):
+        op = {"*": "×", "/": "÷"}.get(op, op)
 
-        if isinstance(result, complex) or not math.isfinite(result):
-            raise ValueError("Invalid mathematical result.")
+        if not self.expression:
+            if op == "-":
+                self.expression = "-"
 
-        self.ui.lbl_display.setText(str(result))
-        self.current_input = str(result)
-        self.previous_input = ""
-        self.operation = None
-        self.last_answer = result
-        self.start_new_input = True
+        elif self.expression[-1] in "+-×÷^":
 
-    # Basic Calculations
-    def calculate_result(self):
-
-        if self.previous_input == "" or self.current_input == "" or self.operation is None:
-            return
-
-        try:
-            a = float(self.previous_input)
-            b = float(self.current_input)
-
-            if self.operation == "+":
-                result = self.calcEngine.Add(a, b)
-
-            elif self.operation == "-":
-                result = self.calcEngine.Subtract(a, b)
-
-            elif self.operation == "*":
-                result = self.calcEngine.Multiply(a, b)
-
-            elif self.operation == "^":
-                result = self.calcEngine.Power(a, b)
-
-            elif self.operation == "/":
-                if not self.validator.validateNonZero(b):
-                    raise ValueError("Division by zero is not allowed.")
-
-                result = self.calcEngine.Divide(a, b)
-
+            if op == "-" and self.expression[-1] != "-":
+                self.expression += "-"
             else:
-                return
+                self.expression = self.expression[:-1] + op
 
-            self.display_result(result)
+        elif self.expression[-1] == "(":
+            if op == "-":
+                self.expression += "-"
 
-        except (ValueError, OverflowError, ZeroDivisionError) as error:
-            self.show_error("Error: " + str(error))
+        else:
+            self.expression += op
 
-    # Scientific Calculations
+        self.update_display()
+
+    # Add opening and closing parentheses
+    def append_parenthesis(self, bracket):
+
+        self._start_input()
+
+        if bracket == "(":
+
+            if self._needs_multiply():
+                self.expression += "×"
+
+            self.expression += "("
+
+        elif (self.expression.count("(") >
+              self.expression.count(")")
+              and self.expression
+              and self.expression[-1] not in "+-×÷^("):
+
+            self.expression += ")"
+
+        self.update_display()
+
+    # Add a scientific function without calculating
+    def append_function(self, name):
+
+        self._start_input()
+
+        if self._needs_multiply():
+            self.expression += "×"
+
+        self.expression += name + "("
+        self.update_display()
+
+    # Scientific function buttons
     def calculate_unary(self, op):
 
-        if self.current_input == "":
-            return
+        names = {
+            "root": "sqrt",
+            "log": "log",
+            "ln": "ln",
+            "exp": "exp"
+        }
 
-        try:
-            value = float(self.current_input)
+        self.append_function(names[op])
 
-            if op == "root":
-                if not self.validator.validateSquareRoot(value):
-                    raise ValueError("Cannot take the square root of a negative number.")
-
-                result = self.calcEngine.SquareRoot(value)
-
-            elif op == "log":
-                if not self.validator.validateLog(value):
-                    raise ValueError("Logarithm requires a positive number.")
-
-                result = self.calcEngine.Logarithm(value)
-
-            elif op == "ln":
-                if not self.validator.validateLog(value):
-                    raise ValueError("Natural logarithm requires a positive number.")
-
-                result = self.calcEngine.Ln(value)
-
-            elif op == "exp":
-                result = self.calcEngine.Exp(value)
-
-            else:
-                return
-
-            self.display_result(result)
-
-        except (ValueError, OverflowError, ZeroDivisionError) as error:
-            self.show_error("Error: " + str(error))
-
-    # Trigonometry Calculations
+    # Trigonometry menu
     def calculate_trig(self, func):
 
-        if self.current_input == "":
-            return
+        self.append_function(func)
 
-        try:
-            value = float(self.current_input)
+    # Add pi or Euler's number
+    def insert_constant(self, value):
 
-            if func in ("asin", "acos"):
-                if not self.validator.validateInverseTrig(value):
-                    raise ValueError("Inverse trig input must be between -1 and 1.")
+        self._start_input()
 
-            if func == "sin":
-                result = self.trigEngine.Sin(value)
+        if self._needs_multiply():
+            self.expression += "×"
 
-            elif func == "cos":
-                result = self.trigEngine.Cos(value)
+        self.expression += "π" if value == math.pi else "e"
+        self.update_display()
 
-            elif func == "tan":
-                result = self.trigEngine.Tan(value)
+    # Use the previous answer
+    def insert_ans(self):
 
-            elif func == "asin":
-                result = self.trigEngine.ArcSin(value)
+        self._start_input()
 
-            elif func == "acos":
-                result = self.trigEngine.ArcCos(value)
+        if self._needs_multiply():
+            self.expression += "×"
 
-            elif func == "atan":
-                result = self.trigEngine.ArcTan(value)
+        self.expression += "Ans"
+        self.update_display()
+
+    # Change the sign of the last number
+    def toggle_sign(self):
+
+        self._start_input(keep_result=True)
+
+        match = re.search(
+            r"(?:\d+(?:\.\d*)?|\.\d+)$",
+            self.expression
+        )
+
+        if match:
+            pos = match.start()
+
+            if (pos > 0
+                    and self.expression[pos - 1] == "-"
+                    and (pos == 1
+                         or self.expression[pos - 2] in "+-×÷^(")):
+
+                self.expression = (
+                    self.expression[:pos - 1] +
+                    self.expression[pos:]
+                )
 
             else:
-                return
+                self.expression = (
+                    self.expression[:pos] +
+                    "-" +
+                    self.expression[pos:]
+                )
 
-            self.display_result(result)
+        elif (not self.expression
+              or self.expression[-1] in "+×÷^("):
+
+            self.expression += "-"
+
+        self.update_display()
+
+    # Calculate only when = is pressed
+    def calculate_result(self):
+
+        try:
+            result = self.evaluator.evaluate(
+                self.expression,
+                self.last_answer
+            )
+
+            self.last_answer = result
+            self.expression = format(result, ".12g")
+            self.start_new_input = True
+
+            self.update_display()
 
         except (ValueError, OverflowError, ZeroDivisionError) as error:
-            self.show_error("Error: " + str(error))
+            self.show_error(str(error))
+
+    # Show errors without crashing
+    def show_error(self, message):
+
+        self.expression = ""
+        self.start_new_input = True
+
+        self.ui.lbl_display.setText("Error: " + message)
+
 
     # Degree and Radian Modes
     def toggle_angle_mode(self):
@@ -464,24 +508,24 @@ class CalculatorApp(QMainWindow):
             self.ui.btn_anglemode.setText("DEG")
 
     # Clear Button
+    
+    # Clear the whole expression
     def clear_screen(self):
 
-        self.current_input = ""
-        self.previous_input = ""
-        self.operation = None
+        self.expression = ""
         self.start_new_input = False
-        self.ui.lbl_display.setText("0")
 
-    # Delete Button
+        self.update_display()
+
+    # Delete the last character
     def backspace(self):
 
-        self.current_input = self.current_input[:-1]
-        self.start_new_input = False
+        self._start_input(keep_result=True)
 
-        if self.current_input == "":
-            self.ui.lbl_display.setText("0")
-        else:
-            self.ui.lbl_display.setText(self.current_input)
+        self.expression = self.expression[:-1]
+
+        self.update_display()
+
 
 
 if __name__ == "__main__":
