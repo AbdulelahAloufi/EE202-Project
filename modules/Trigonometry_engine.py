@@ -1,4 +1,6 @@
-class TrigonometryEngine(CalculatorEngine):
+import math
+import modules.Calculator_engine
+class TrigonometryEngine(modules.Calculator_engine.CalculatorEngine):
 
     def __init__(self):
         super().__init__()
