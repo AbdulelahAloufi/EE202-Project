@@ -1,6 +1,8 @@
 
 import sys
 import math
+import re
+from calculator.expression_evaluator import ExpressionEvaluator
 
 from PyQt5.QtWidgets import (QApplication, QMainWindow, QMenu, QAction, QTabWidget,
                              QWidget, QVBoxLayout, QHBoxLayout, QLabel,
