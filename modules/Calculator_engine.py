@@ -1,7 +1,10 @@
+import math
+import modules.input_validator
+
 class CalculatorEngine:
     def __init__(self):
         self.__answer = 0.0
-        self.validator = InputValidator()
+        self.validator = modules.input_validator.InputValidator()
 
     def Add(self, a, b):
         return a + b
@@ -37,3 +40,4 @@ class CalculatorEngine:
 
     def Exp(self, value):
         return math.exp(value)
+
