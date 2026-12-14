@@ -1,4 +1,3 @@
-
 import math
 
 
@@ -22,6 +21,7 @@ class InputValidator:
 class CalculatorEngine:
     def __init__(self):
         self.__answer = 0.0
+        self.validator = InputValidator()
 
     def Add(self, a, b):
         return a + b
@@ -33,7 +33,7 @@ class CalculatorEngine:
         return a * b
 
     def Divide(self, a, b):
-        if b == 0:
+        if not self.validator.validateNonZero(b):
             raise ValueError("Division by zero is not allowed.")
         return a / b
 
@@ -41,12 +41,18 @@ class CalculatorEngine:
         return math.pow(base, exp)
 
     def SquareRoot(self, value):
+        if not self.validator.validateSquareRoot(value):
+            raise ValueError("Cannot take square root of a negative number.")
         return math.sqrt(value)
 
     def Logarithm(self, value):
+        if not self.validator.validateLog(value):
+            raise ValueError("Logarithm input must be greater than zero.")
         return math.log10(value)
 
     def Ln(self, value):
+        if not self.validator.validateLog(value):
+            raise ValueError("Natural log input must be greater than zero.")
         return math.log(value)
 
     def Exp(self, value):
@@ -60,7 +66,6 @@ class TrigonometryEngine(CalculatorEngine):
         super().__init__()
         self.__angleMode = "Degree"
 
-    
     def GetAngleMode(self):
         return self.__angleMode
 
@@ -68,7 +73,7 @@ class TrigonometryEngine(CalculatorEngine):
         if mode not in ("Degree", "Radian"):
             raise ValueError("Invalid angle mode.")
         self.__angleMode = mode
-    
+
     def _convert_to_radians(self, value):
         if self.__angleMode == "Degree":
             return math.radians(value)
@@ -94,10 +99,14 @@ class TrigonometryEngine(CalculatorEngine):
         return math.tan(angle)
 
     def ArcSin(self, value):
+        if not self.validator.validateInverseTrig(value):
+            raise ValueError("arcsin input must be between -1 and 1.")
         result = math.asin(value)
         return self._convert_from_radians(result)
 
     def ArcCos(self, value):
+        if not self.validator.validateInverseTrig(value):
+            raise ValueError("arccos input must be between -1 and 1.")
         result = math.acos(value)
         return self._convert_from_radians(result)
 
