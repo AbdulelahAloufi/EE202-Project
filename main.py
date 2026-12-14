@@ -1,4 +1,3 @@
-
 import sys
 import math
 import re
@@ -11,9 +10,12 @@ from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 
 from gui.main_window import Ui_MainWindow
-from calculator.engines import CalculatorEngine, TrigonometryEngine, InputValidator
+import modules.Calculator_engine
+import modules.Trigonometry_engine
+import modules.input_validator
 from modules.function_plotter import FunctionPlotter
 from modules.equation_solver import EquationSolver
+
 
 class CalculatorApp(QMainWindow):
 
@@ -25,14 +27,15 @@ class CalculatorApp(QMainWindow):
         self.ui.setupUi(self)
 
         # Our team's calculator engines
-        self.calcEngine = CalculatorEngine()
-        self.trigEngine = TrigonometryEngine()
-        self.validator = InputValidator()
+        self.calcEngine = modules.Calculator_engine.CalculatorEngine()
+        self.trigEngine = modules.Trigonometry_engine.TrigonometryEngine()
+        self.validator = modules.input_validator.InputValidator()
         self.plotter = FunctionPlotter()
         self.solver = EquationSolver()
 
         # Application State Variables
         self.expression = ""
+        self.cursor_pos = 0
         self.last_answer = 0.0
         self.start_new_input = False
 
@@ -62,6 +65,7 @@ class CalculatorApp(QMainWindow):
         self.ui.btn_8.clicked.connect(lambda: self.append_number("8"))
         self.ui.btn_9.clicked.connect(lambda: self.append_number("9"))
         self.ui.btn_dot.clicked.connect(lambda: self.append_number("."))
+
         # Parentheses
         self.ui.btn_Lpa.clicked.connect(
             lambda: self.append_parenthesis("(")
@@ -70,6 +74,11 @@ class CalculatorApp(QMainWindow):
         self.ui.btn_Rpa.clicked.connect(
             lambda: self.append_parenthesis(")")
         )
+
+        # Cursor navigation (< is btn_Ra and > is btn_La in main_window.py)
+        self.ui.btn_Ra.clicked.connect(self.move_cursor_left)
+        self.ui.btn_La.clicked.connect(self.move_cursor_right)
+
         # Constants
         self.ui.btn_pi.clicked.connect(lambda: self.insert_constant(math.pi))
         self.ui.btn_e.clicked.connect(lambda: self.insert_constant(math.e))
@@ -123,14 +132,10 @@ class CalculatorApp(QMainWindow):
     # Navigation: one tab per major component
     def setup_tabs(self):
 
-        # Take the Designer calculator layout out of the central slot
-        # and put it inside a tab widget together with the other modules.
         calculator_page = self.takeCentralWidget()
 
         self.tabs = QTabWidget()
         self.tabs.addTab(calculator_page, "Scientific Calculator")
-
-        # self.tabs.addTab(equation_solver_page, "Equation Solver")  # Member 3
         self.tabs.addTab(self.build_plot_page(), "Function Plotting")
         self.tabs.addTab(self.build_solver_page(), "Equation Solver")
 
@@ -143,7 +148,6 @@ class CalculatorApp(QMainWindow):
         self.ui.btn_plot.clicked.connect(
             lambda: self.tabs.setCurrentIndex(2)
         )
-
 
     # Function Plotting Page
     def build_plot_page(self):
@@ -197,7 +201,7 @@ class CalculatorApp(QMainWindow):
             QMessageBox.warning(self, "Plotting error", str(error))
             self.plot_status_label.setText("Plot failed.")
 
-  # Equation Solver Page
+    # Equation Solver Page
     def build_solver_page(self):
 
         page = QWidget()
@@ -268,13 +272,16 @@ class CalculatorApp(QMainWindow):
                 self, "Equation Error", str(error)
             )
 
-
-    # Error Handling
-    
-    # Update the calculator display
+    # Update the calculator display with cursor indicator
     def update_display(self):
 
-        text = self.expression or "0"
+        if not self.expression:
+            text = "0"
+        elif self.start_new_input:
+            text = self.expression
+        else:
+            pos = max(0, min(self.cursor_pos, len(self.expression)))
+            text = self.expression[:pos] + "|" + self.expression[pos:]
 
         # Adjust font size for long expressions
         font_size = max(18, 46 - max(0, len(text) - 14) * 2)
@@ -286,111 +293,167 @@ class CalculatorApp(QMainWindow):
 
         self.ui.lbl_display.setText(text)
 
+    # Move cursor left (< button)
+    def move_cursor_left(self):
+
+        if self.start_new_input:
+            self.start_new_input = False
+            self.cursor_pos = len(self.expression)
+
+        if self.cursor_pos > 0:
+            left = self.expression[:self.cursor_pos]
+            if left.endswith("Ans"):
+                self.cursor_pos -= 3
+            else:
+                self.cursor_pos -= 1
+
+        self.update_display()
+
+    # Move cursor right (> button)
+    def move_cursor_right(self):
+
+        if self.start_new_input:
+            self.start_new_input = False
+            self.cursor_pos = len(self.expression)
+
+        if self.cursor_pos < len(self.expression):
+            right = self.expression[self.cursor_pos:]
+            if right.startswith("Ans"):
+                self.cursor_pos += 3
+            else:
+                self.cursor_pos += 1
+
+        self.update_display()
+
+    # Insert text at the current cursor position
+    def _insert_at_cursor(self, text):
+
+        self.expression = (
+            self.expression[:self.cursor_pos]
+            + text
+            + self.expression[self.cursor_pos:]
+        )
+        self.cursor_pos += len(text)
+
     # Start a new expression after showing a result
     def _start_input(self, keep_result=False):
 
         if self.start_new_input:
             if not keep_result:
                 self.expression = ""
+                self.cursor_pos = 0
+            else:
+                self.cursor_pos = len(self.expression)
 
             self.start_new_input = False
 
-    # Check if multiplication is needed
+    # Check if multiplication is needed before the cursor
     def _needs_multiply(self):
 
-        return bool(self.expression) and (
-            self.expression[-1].isdigit()
-            or self.expression[-1] in ")πe"
-            or self.expression.endswith("Ans")
+        left = self.expression[:self.cursor_pos]
+        return bool(left) and (
+            left[-1].isdigit()
+            or left[-1] in ")πe"
+            or left.endswith("Ans")
         )
 
-    # Add numbers without calculating
+    # Add numbers at the cursor without calculating
     def append_number(self, num):
 
         self._start_input()
 
-        if (self.expression.endswith(")")
-                or self.expression.endswith("Ans")
-                or self.expression.endswith("π")
-                or self.expression.endswith("e")):
-            self.expression += "×"
+        left = self.expression[:self.cursor_pos]
+
+        if (left.endswith(")")
+                or left.endswith("Ans")
+                or left.endswith("π")
+                or left.endswith("e")):
+            self._insert_at_cursor("×")
+            left = self.expression[:self.cursor_pos]
 
         if num == ".":
             last_number = re.search(
                 r"(?:\d+(?:\.\d*)?|\.\d+)$",
-                self.expression
+                left
             )
+            right = self.expression[self.cursor_pos:]
 
-            if last_number and "." in last_number.group():
+            if (last_number and "." in last_number.group()) or re.match(r"^\d*\.", right):
                 return
 
             if not last_number:
                 num = "0."
 
-        if self.expression == "0" and num != ".":
+        if self.expression == "0" and self.cursor_pos == 1 and num != ".":
             self.expression = num
+            self.cursor_pos = len(num)
         else:
-            self.expression += num
+            self._insert_at_cursor(num)
 
         self.update_display()
 
-    # Add operations to the expression
+    # Add operations at the cursor
     def set_operation(self, op):
 
         self._start_input(keep_result=True)
 
         op = {"*": "×", "/": "÷"}.get(op, op)
+        left = self.expression[:self.cursor_pos]
 
-        if not self.expression:
+        if not left:
             if op == "-":
-                self.expression = "-"
+                self._insert_at_cursor("-")
 
-        elif self.expression[-1] in "+-×÷^":
+        elif left[-1] in "+-×÷^":
 
-            if op == "-" and self.expression[-1] != "-":
-                self.expression += "-"
+            if op == "-" and left[-1] != "-":
+                self._insert_at_cursor("-")
             else:
-                self.expression = self.expression[:-1] + op
+                self.expression = (
+                    left[:-1] + op + self.expression[self.cursor_pos:]
+                )
 
-        elif self.expression[-1] == "(":
+        elif left[-1] == "(":
             if op == "-":
-                self.expression += "-"
+                self._insert_at_cursor("-")
 
         else:
-            self.expression += op
+            self._insert_at_cursor(op)
 
         self.update_display()
 
-    # Add opening and closing parentheses
+    # Add opening and closing parentheses at the cursor
     def append_parenthesis(self, bracket):
 
         self._start_input()
 
+        left = self.expression[:self.cursor_pos]
+
         if bracket == "(":
 
             if self._needs_multiply():
-                self.expression += "×"
+                self._insert_at_cursor("×")
 
-            self.expression += "("
+            self._insert_at_cursor("(")
 
-        elif (self.expression.count("(") >
-              self.expression.count(")")
-              and self.expression
-              and self.expression[-1] not in "+-×÷^("):
+        elif (left.count("(") >
+              left.count(")")
+              and left
+              and left[-1] not in "+-×÷^("):
 
-            self.expression += ")"
+            self._insert_at_cursor(")")
 
         self.update_display()
 
-    # Add a scientific function without calculating
+    # Add a scientific function at the cursor
     def append_function(self, name):
 
         self._start_input()
 
         if self._needs_multiply():
-            self.expression += "×"
+            self._insert_at_cursor("×")
 
-        self.expression += name + "("
+        self._insert_at_cursor(name + "(")
         self.update_display()
 
     # Scientific function buttons
@@ -410,62 +473,69 @@ class CalculatorApp(QMainWindow):
 
         self.append_function(func)
 
-    # Add pi or Euler's number
+    # Add pi or Euler's number at the cursor
     def insert_constant(self, value):
 
         self._start_input()
 
         if self._needs_multiply():
-            self.expression += "×"
+            self._insert_at_cursor("×")
 
-        self.expression += "π" if value == math.pi else "e"
+        self._insert_at_cursor("π" if value == math.pi else "e")
         self.update_display()
 
-    # Use the previous answer
+    # Use the previous answer at the cursor
     def insert_ans(self):
 
         self._start_input()
 
         if self._needs_multiply():
-            self.expression += "×"
+            self._insert_at_cursor("×")
 
-        self.expression += "Ans"
+        self._insert_at_cursor("Ans")
         self.update_display()
 
-    # Change the sign of the last number
+    # Change the sign of the number before the cursor
     def toggle_sign(self):
 
         self._start_input(keep_result=True)
 
+        left = self.expression[:self.cursor_pos]
+        right = self.expression[self.cursor_pos:]
+
         match = re.search(
             r"(?:\d+(?:\.\d*)?|\.\d+)$",
-            self.expression
+            left
         )
 
         if match:
             pos = match.start()
 
             if (pos > 0
-                    and self.expression[pos - 1] == "-"
+                    and left[pos - 1] == "-"
                     and (pos == 1
-                         or self.expression[pos - 2] in "+-×÷^(")):
+                         or left[pos - 2] in "+-×÷^(")):
 
                 self.expression = (
-                    self.expression[:pos - 1] +
-                    self.expression[pos:]
+                    left[:pos - 1] +
+                    left[pos:] +
+                    right
                 )
+                self.cursor_pos -= 1
 
             else:
                 self.expression = (
-                    self.expression[:pos] +
+                    left[:pos] +
                     "-" +
-                    self.expression[pos:]
+                    left[pos:] +
+                    right
                 )
+                self.cursor_pos += 1
 
-        elif (not self.expression
-              or self.expression[-1] in "+×÷^("):
+        elif (not left
+              or left[-1] in "+×÷^("):
 
-            self.expression += "-"
+            self._insert_at_cursor("-")
 
         self.update_display()
 
@@ -480,6 +550,7 @@ class CalculatorApp(QMainWindow):
 
             self.last_answer = result
             self.expression = format(result, ".12g")
+            self.cursor_pos = len(self.expression)
             self.start_new_input = True
 
             self.update_display()
@@ -491,10 +562,10 @@ class CalculatorApp(QMainWindow):
     def show_error(self, message):
 
         self.expression = ""
+        self.cursor_pos = 0
         self.start_new_input = True
 
         self.ui.lbl_display.setText("Error: " + message)
-
 
     # Degree and Radian Modes
     def toggle_angle_mode(self):
@@ -507,25 +578,32 @@ class CalculatorApp(QMainWindow):
             self.trigEngine.SetAngleMode("Degree")
             self.ui.btn_anglemode.setText("DEG")
 
-    # Clear Button
-    
     # Clear the whole expression
     def clear_screen(self):
 
         self.expression = ""
+        self.cursor_pos = 0
         self.start_new_input = False
 
         self.update_display()
 
-    # Delete the last character
+    # Delete the character or token before the cursor
     def backspace(self):
 
         self._start_input(keep_result=True)
 
-        self.expression = self.expression[:-1]
+        if self.cursor_pos > 0:
+            left = self.expression[:self.cursor_pos]
+            right = self.expression[self.cursor_pos:]
+
+            if left.endswith("Ans"):
+                self.expression = left[:-3] + right
+                self.cursor_pos -= 3
+            else:
+                self.expression = left[:-1] + right
+                self.cursor_pos -= 1
 
         self.update_display()
-
 
 
 if __name__ == "__main__":
