@@ -1,137 +1,123 @@
-
 import ast
 import math
 
 
 class ExpressionEvaluator:
 
-    # Use our team's existing calculator classes
+    # ── 1. Initialization ────────────────────────────────────────────────
+
     def __init__(self, calculator, trigonometry):
         self.calculator = calculator
         self.trigonometry = trigonometry
+        
 
-    # Evaluate the full expression when = is pressed
+        # Map function names to CalculatorEngine and TrigonometryEngine methods
+        self.functions = {
+            # Basic math functions
+            "sqrt": self.calculator.SquareRoot,
+            "log": self.calculator.Logarithm,
+            "ln": self.calculator.Ln,
+            "exp": self.calculator.Exp,
+            # Trigonometric functions
+            "sin": self.trigonometry.Sin,
+            "cos": self.trigonometry.Cos,
+            "tan": self.trigonometry.Tan,
+            # Inverse trigonometric functions
+            "asin": self.trigonometry.ArcSin,
+            "acos": self.trigonometry.ArcCos,
+            "atan": self.trigonometry.ArcTan,
+        }
+
+    # ── 2. Public Evaluation Method ──────────────────────────────────────
+
     def evaluate(self, expression, last_answer=0.0):
+        # Step 1: Save last_answer and validate the expression
+        self.last_answer = last_answer
 
-        if not expression.strip():
+        if expression == "":
             raise ValueError("Enter an expression first.")
 
         if len(expression) > 150:
             raise ValueError("Expression is too long.")
 
-        # Convert calculator symbols into Python operators
-        expression = (expression.replace("×", "*")
-                                .replace("÷", "/")
-                                .replace("^", "**")
-                                .replace("π", "pi"))
+        # Step 2: Replace display symbols with standard Python operators
+        expression = (
+            expression.replace("×", "*")
+                      .replace("÷", "/")
+                      .replace("^", "**")
+                      .replace("π", "pi")
+        )
 
+        # Step 3: Parse the expression string into an Abstract Syntax Tree (AST)
         try:
-            tree = ast.parse(expression, mode="eval")
-
+            formula = ast.parse(expression, mode="eval")
         except SyntaxError:
-            raise ValueError(
-                "Invalid expression. Check the parentheses."
-            ) from None
+            raise ValueError("Invalid expression. Check the parentheses.")
 
-        result = self._calculate(tree.body, last_answer, 0)
+        # Step 4: Evaluate the formula recursively and verify the result
+        result = self._calculate(formula.body)
 
         if not math.isfinite(result):
             raise ValueError("Invalid mathematical result.")
 
         return result
 
-    # Calculate each part using the correct operation
-    def _calculate(self, node, last_answer, depth):
+    # ── 3. Private Recursive Helper ──────────────────────────────────────
 
-        if depth > 30:
-            raise ValueError("Expression is too complicated.")
-
-        if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+    def _calculate(self, node):
+        # Case 1: Plain numeric literal (e.g., 5 or 3.14)
+        if isinstance(node, ast.Constant):
             return float(node.value)
 
-        # Mathematical constants
+        # Case 2: Named constants (pi, e, Ans)
         if isinstance(node, ast.Name):
             constants = {
                 "pi": math.pi,
                 "e": math.e,
-                "Ans": last_answer
+                "Ans": self.last_answer,
             }
-
             if node.id in constants:
                 return constants[node.id]
-
             raise ValueError("Unknown constant or function.")
 
-        # Positive and negative numbers
+        # Case 3: Unary sign (+5 or -5)
         if isinstance(node, ast.UnaryOp):
-            value = self._calculate(
-                node.operand, last_answer, depth + 1
-            )
+            value = self._calculate(node.operand)
 
             if isinstance(node.op, ast.UAdd):
                 return value
-
             if isinstance(node.op, ast.USub):
                 return -value
-
             raise ValueError("Unsupported operation.")
 
-        # Basic arithmetic operations
+        # Case 4: Binary operations (+, -, *, /, ^)
         if isinstance(node, ast.BinOp):
-
-            a = self._calculate(
-                node.left, last_answer, depth + 1
-            )
-
-            b = self._calculate(
-                node.right, last_answer, depth + 1
-            )
+            left = self._calculate(node.left)
+            right = self._calculate(node.right)
 
             if isinstance(node.op, ast.Add):
-                return self.calculator.Add(a, b)
-
+                return self.calculator.Add(left, right)
             if isinstance(node.op, ast.Sub):
-                return self.calculator.Subtract(a, b)
-
+                return self.calculator.Subtract(left, right)
             if isinstance(node.op, ast.Mult):
-                return self.calculator.Multiply(a, b)
-
+                return self.calculator.Multiply(left, right)
             if isinstance(node.op, ast.Div):
-                return self.calculator.Divide(a, b)
-
+                return self.calculator.Divide(left, right)
             if isinstance(node.op, ast.Pow):
-                return self.calculator.Power(a, b)
+                return self.calculator.Power(left, right)
 
             raise ValueError("Unsupported operation.")
 
-        # Scientific and trigonometric functions
+        # Case 5: Single-argument function call (e.g., sin(30), sqrt(16))
         if isinstance(node, ast.Call):
+            if len(node.args) != 1:
+                raise ValueError("Function must take one argument.")
 
-            if (not isinstance(node.func, ast.Name)
-                    or len(node.args) != 1
-                    or node.keywords):
-                raise ValueError("Invalid function.")
-
-            value = self._calculate(
-                node.args[0], last_answer, depth + 1
-            )
-
-            functions = {
-                "sqrt": self.calculator.SquareRoot,
-                "log": self.calculator.Logarithm,
-                "ln": self.calculator.Ln,
-                "exp": self.calculator.Exp,
-                "sin": self.trigonometry.Sin,
-                "cos": self.trigonometry.Cos,
-                "tan": self.trigonometry.Tan,
-                "asin": self.trigonometry.ArcSin,
-                "acos": self.trigonometry.ArcCos,
-                "atan": self.trigonometry.ArcTan
-            }
-
-            if node.func.id not in functions:
+            func_name = node.func.id
+            if func_name not in self.functions:
                 raise ValueError("Unknown function.")
 
-            return functions[node.func.id](value)
+            value = self._calculate(node.args[0])
+            return self.functions[func_name](value)
 
         raise ValueError("Invalid mathematical expression.")
